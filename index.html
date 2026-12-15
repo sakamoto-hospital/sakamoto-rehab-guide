@@ -394,7 +394,7 @@ footer{background:#0b1a6b;color:rgba(255,255,255,.62);font-size:12.5px;padding:2
     <div class="kicker">SCHEDULE</div>
     <h2 class="h2">ご利用の時間</h2>
     <div class="slots" id="course-list"></div>
-    <p class="course-note"><b>定員</b>　各回 定員8名からスタート<br>ご利用ニーズに応じて受入枠を順次拡大予定<br>※午後の回は、受入体制を整え、順次開設を予定しています。</p>
+    <p class="course-note"><b>定員</b>　各回 定員8名からスタート<br>ご利用ニーズに応じて受入枠を順次拡大予定<br>※午後・1回目（13:30〜15:00）は1月4日から開始（送迎あり）。午後・2回目は、受入体制を整え、順次開設を予定しています。</p>
   </div>
 </section>
 
@@ -581,9 +581,9 @@ fetch('assets/fees.json').then(r=>r.json()).then(f=>{if(!f.officeNumber)return;
 /* ★ご利用の時間（画面には label と time だけを出す。no はスプレッドシートの見出しと合わせる内部の印）。status を 'open' にするとその枠の空き状況が表示され、
    'planned' にすると下の「今後開設予定」の1行にまとめられます。 */
 const COURSES=[
-  {no:'①', label:'午前・1回目', time:'9:00〜10:30',  ride:false, status:'open'},
-  {no:'②', label:'午前・2回目', time:'10:40〜12:10', ride:true,  status:'open'},
-  {no:'③', label:'午後・1回目', time:'13:30〜15:00', ride:false, status:'planned'},
+  {no:'①', label:'午前・1回目', time:'9:00〜10:30',  ride:false, status:'open', start:'11月スタート予定'},
+  {no:'②', label:'午前・2回目', time:'10:40〜12:10', ride:true,  status:'open', start:'11月スタート予定'},
+  {no:'③', label:'午後・1回目', time:'13:30〜15:00', ride:true,  status:'open', start:'1月4日スタート・空きあり'},  /* 2026-12-15 本人：1月4日から空き・送迎あり（チラシと同じ） */
   {no:'④', label:'午後・2回目', time:'15:10〜16:40', ride:false, status:'planned'}
 ];
 
@@ -609,9 +609,9 @@ function renderCourses(){
   el.innerHTML=COURSES.filter(c=>c.status==='open').map(c=>
     `<article class="slot"><div class="slot-head"><span class="slot-no">${c.label}</span><span class="slot-time">${c.time}</span></div>`+
     (c.ride?`<div class="ride yes">${BUS}<span>送迎あり</span></div><p class="ride-note">※送迎なしの方もご利用できます</p>`:`<div class="ride no">${BUS}<span>送迎なし（直接お越しください）</span></div>`)+
-    '<p class="start">11月スタート予定</p></article>').join('');
+    `<p class="start">${c.start||''}</p></article>`).join('');
   const later=COURSES.filter(c=>c.status==='planned');
-  if(later.length)el.insertAdjacentHTML('beforeend',`<p class="later">午後（${later.map(c=>c.time).join('／')}）は今後開設予定です。開始時期は順次ご案内します。</p>`);
+  if(later.length)el.insertAdjacentHTML('beforeend',`<p class="later">${later.map(c=>c.label+'（'+c.time+'）').join('／')}は今後開設予定です。開始時期は順次ご案内します。</p>`);
 }
 
 function stamp(iso){
@@ -662,7 +662,7 @@ function render(data){
   if(later.length){
     const p=document.createElement('p');
     p.className='later';
-    p.textContent='午後（'+later.map(c=>c.time).join('／')+'）は今後開設予定です。開始時期は順次ご案内します。';
+    p.textContent=later.map(c=>c.label+'（'+c.time+'）').join('／')+'は今後開設予定です。開始時期は順次ご案内します。';
     slotsEl.appendChild(p);
   }
 
