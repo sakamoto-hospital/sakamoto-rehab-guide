@@ -581,8 +581,8 @@ fetch('assets/fees.json').then(r=>r.json()).then(f=>{if(!f.officeNumber)return;
 /* ★ご利用の時間（画面には label と time だけを出す。no はスプレッドシートの見出しと合わせる内部の印）。status を 'open' にするとその枠の空き状況が表示され、
    'planned' にすると下の「今後開設予定」の1行にまとめられます。 */
 const COURSES=[
-  {no:'①', label:'午前・1回目', time:'9:00〜10:30',  ride:false, status:'open', start:'11月スタート予定'},
-  {no:'②', label:'午前・2回目', time:'10:40〜12:10', ride:true,  status:'open', start:'11月スタート予定'},
+  {no:'①', label:'午前・1回目', time:'9:00〜10:30',  ride:false, status:'open', start:'利用受付中'},
+  {no:'②', label:'午前・2回目', time:'10:40〜12:10', ride:true,  status:'open', start:'利用受付中'},
   {no:'③', label:'午後・1回目', time:'13:30〜15:00', ride:true,  status:'open', start:'1月4日スタート・空きあり'},  /* 2026-12-15 本人：1月4日から空き・送迎あり（チラシと同じ） */
   {no:'④', label:'午後・2回目', time:'15:10〜16:40', ride:false, status:'planned'}
 ];
