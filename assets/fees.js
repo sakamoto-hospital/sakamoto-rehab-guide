@@ -197,6 +197,7 @@ if(typeof module!=='undefined')module.exports={calcMonth,bill,WEEKS};
 
 function renderCalc(){
   const lv=document.getElementById('c-level'), co=document.getElementById('c-course'), vi=document.getElementById('c-visits'), mo=document.getElementById('c-month');
+  if(!mo)return;   // 古い fees.html がキャッシュに残っているとき（計算の欄だけ出さない・ほかの表は出す）
   if(!lv.options.length){
     [['要介護の方',FEES.care.units],['要支援の方',FEES.support.units]].forEach(([label,units])=>{
       const g=document.createElement('optgroup');g.label=label;
