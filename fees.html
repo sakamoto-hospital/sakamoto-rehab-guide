@@ -151,9 +151,10 @@ footer{background:#0b1a6b;color:rgba(255,255,255,.62);font-size:12.5px;padding:2
         <div class="field"><label for="c-level">介護度</label><select id="c-level"></select></div>
         <div class="field"><span class="lab">負担割合</span><div class="seg" data-burden-seg></div></div>
         <div class="field" id="f-course"><label for="c-course">ご利用の時間</label><select id="c-course"></select></div>
-        <div class="field" id="f-visits"><label for="c-visits">ひと月の回数</label><select id="c-visits"></select><p class="d-note" id="c-visits-note"></p></div>
-        <div class="field wide"><span class="lab">退院（退所）して3か月以内ですか</span><div class="seg" id="c-discharge"></div><p class="d-note" id="c-discharge-note"></p></div>
-        <div class="field wide" id="f-area"><span class="lab">お住まいは次の地域ですか（中山間地域）</span><p class="area-list" id="c-area-list"></p><div class="seg" id="c-area"></div><p class="d-note">「はい」にすると、中山間地域等に居住する者へのサービス提供加算（基本の5％）を入れて計算します。</p></div>
+        <div class="field" id="f-visits"><label for="c-visits">週の回数</label><select id="c-visits"></select><p class="d-note" id="c-visits-note"></p></div>
+        <div class="field wide" id="f-month"><label for="c-month">退院（退所）日、またははじめて要介護認定を受けた日から</label><select id="c-month"></select><p class="d-note" id="c-month-note"></p></div>
+        <div class="field wide"><span class="lab">入院中に、当事業所も参加した退院前の話し合いがあり、ご利用をはじめる月ですか</span><div class="seg" id="c-conference"></div><p class="d-note">「はい」にすると、退院時共同指導加算（1回）を入れて計算します。要支援・要介護どちらも、週1回の方も対象です。</p></div>
+        <div class="field wide" id="f-area"><span class="lab">お住まいは次の地域ですか（中山間地域）</span><p class="area-list" id="c-area-list"></p><div class="seg" id="c-area"></div><p class="d-note">「はい」にすると、中山間地域等に居住する者へのサービス提供加算（5％）を入れて計算します。</p></div>
       </div>
       <div class="result" aria-live="polite">
         <p class="t">ひと月のお支払いの目安</p>

@@ -1,17 +1,17 @@
 /* 料金はすべて assets/fees.json から。ここには計算のしかたと見せ方だけを書く */
 const yen=n=>n.toLocaleString('ja-JP');
-const state={burden:1, level:'要介護1', course:0, visits:4, discharge:false, area:false};
+const state={burden:1, level:'要介護1', course:0, perWeek:1, month:4, conference:false, area:false};
 let FEES=null;
 
 /* 国保連の請求と同じ手順で計算する
    ① 単位の合計（基本＋加算） → ② 処遇改善加算＝①×率（四捨五入）
    → ③ 費用＝単位×単価（円未満切り捨て） → ④ 保険から出る分＝③×給付率（円未満切り捨て）
    → ⑤ 自己負担＝③−④ */
-function bill(units){
-  const t=FEES.treatment?.status==='confirmed'?Math.round(units*FEES.treatment.rate):0;
+function bill(units,burden=state.burden,F=FEES){
+  const t=F.treatment?.status==='confirmed'?Math.round(units*F.treatment.rate):0;
   const total=units+t;
-  const cost=Math.floor(total*FEES.unitPrice);
-  const insured=Math.floor(cost*(10-state.burden)/10);
+  const cost=Math.floor(total*F.unitPrice);
+  const insured=Math.floor(cost*(10-burden)/10);
   return {units,t,total,cost,self:cost-insured};
 }
 const kindOf=level=>level in FEES.support.units?'support':'care';
@@ -140,46 +140,94 @@ function renderUnits(){
     grp('加算')+addonRows('support')+treatmentRow()+'</tbody>';
 }
 
+/* ★2026-12-26 本人「月に何回 → 週に何回」「何か月目かを選んで、どの加算が入るか分かるように」「退院時共同指導は要支援でも週1回でも入る」
+   ひと月の計算はここ1か所（画面とテストの両方がこれを使う）。決まり（老企36・告示）：
+   ・短期集中個別リハ（110単位/日）… 要介護だけ・週2回以上（1週につきおおむね2日以上）・退院（退所）日か はじめて要介護認定を受けた日から3か月以内
+   ・退院時共同指導（600単位）… 要介護も要支援も・回数に関係なく・退院前の話し合いに参加した方の、はじめの月に1回
+   ・中山間（5％）… 要介護は（基本＋体制強化）の5％、要支援は基本の5％。ひと月の合計で四捨五入（国保連の請求と同じ）
+   ・ひと月の回数は「週の回数 × 4週」の目安 */
+const WEEKS=4;
+function calcMonth(F,inp){
+  const kind=inp.level in F.support.units?'support':'care', isSupport=kind==='support';
+  const n=inp.perWeek*WEEKS;
+  const live=a=>a.status!=='pending';
+  const rows=[], used=[], why=[];let units=0;
+  const add=(k,v)=>{rows.push([k,v]);units+=v};
+  const use=(a,v)=>used.push([a.name,v,a.note]);
+  const au=a=>typeof a.units==='number'?a.units:(a.units[inp.level]||0);
+  const fixed=(k,per)=>F[k].addons.filter(a=>a.status==='confirmed'&&a.per===per);
+  const st=F[kind].addons.find(a=>a.shortTerm&&live(a));
+  const stAny=F.care.addons.find(a=>a.shortTerm&&live(a));
+  const conf=F[kind].addons.find(a=>a.conference&&live(a));
+  const area=inp.area?F[kind].addons.find(a=>a.area&&live(a)):null;
+  // 短期集中が付くか（付かないときは理由を1行）
+  let stOn=false;
+  if(stAny&&inp.month<=3){
+    if(isSupport)why.push('短期集中個別リハビリテーション実施加算は、要介護の方だけです。');
+    else if(inp.perWeek<2)why.push('短期集中個別リハビリテーション実施加算は、週2回以上の方が対象です。');
+    else stOn=!!st;
+  }
+  if(isSupport){
+    const base=F.support.units[inp.level];
+    add(`${F.support.label}（${inp.level}）`,base);
+    fixed('support','month').forEach(a=>{add(a.name,au(a));use(a,'ひと月');});
+    if(area){const u=Math.round(base*area.pct/100);add(`${area.name}（基本の${area.pct}％）`,u);use(area,'ひと月');}
+  }else{
+    const c=F.courses[inp.course], base=F.care.units[inp.level];
+    add(`通所リハビリテーション費（${inp.level}） ${base}単位 × ${n}回`,base*n);
+    const perVisit=fixed('care','visit');
+    perVisit.forEach(a=>{add(`${a.name} ${au(a)}単位 × ${n}回`,au(a)*n);use(a,`${n}回分`);});
+    if(stOn){add(`${st.name} ${au(st)}単位 × ${n}回`,au(st)*n);use(st,`${n}回分`);}
+    if(area){
+      const strength=perVisit.filter(a=>a.inAreaBase).reduce((t,a)=>t+au(a),0);
+      const u=Math.round((base+strength)*n*area.pct/100);
+      add(`${area.name}（${strength?'基本＋体制強化':'基本'}の${area.pct}％）`,u);use(area,`${n}回分`);
+    }
+    if(!c.ride)add(`送迎を行わない場合 ${F.care.noRide.units}単位 × 往復 × ${n}回`,-F.care.noRide.units*2*n);
+    fixed('care','month').forEach(a=>{add(`${a.name}（ひと月）`,au(a));use(a,'ひと月');});
+  }
+  if(conf&&inp.conference){add(`${conf.name}（1回）`,au(conf));use(conf,'1回');}
+  const b=bill(units,inp.burden,F);
+  if(F.treatment?.status==='confirmed')used.push([F.treatment.name+F.treatment.rateLabel,`合計の${(F.treatment.rate*100).toFixed(1)}%`,F.treatment.note]);
+  const extras=F.extras.filter(x=>x.per==='1回').map(x=>({name:x.name,price:x.price,yen:x.price*n,note:x.note}));
+  const extraYen=extras.reduce((t,x)=>t+x.yen,0);
+  return {kind,isSupport,n,rows,used,why,units,b,extras,extraYen,grand:b.self+extraYen,stOn,confOn:!!(conf&&inp.conference),area};
+}
+if(typeof module!=='undefined')module.exports={calcMonth,bill,WEEKS};
+
 function renderCalc(){
-  const lv=document.getElementById('c-level'), co=document.getElementById('c-course'), vi=document.getElementById('c-visits');
+  const lv=document.getElementById('c-level'), co=document.getElementById('c-course'), vi=document.getElementById('c-visits'), mo=document.getElementById('c-month');
   if(!lv.options.length){
     [['要介護の方',FEES.care.units],['要支援の方',FEES.support.units]].forEach(([label,units])=>{
       const g=document.createElement('optgroup');g.label=label;
       Object.keys(units).forEach(l=>g.appendChild(new Option(l,l)));lv.appendChild(g);
     });
     FEES.courses.forEach((c,i)=>co.add(new Option(`${c.ride?'送迎あり':'送迎なし'}（${c.short}）`,i)));
-    // 月〜土の営業なので、多い月で27回（31日で日曜が4回の月）。回数そのものに国の上限はない
-    const hint={4:'（週1回の目安）',8:'（週2回の目安）',13:'（週3回の目安）'};
-    for(let n=1;n<=27;n++)vi.add(new Option(n+'回'+(hint[n]||''),n));
-    lv.value=state.level;co.value=state.course;vi.value=state.visits;
+    // 営業は月〜土なので週6回まで
+    for(let w=1;w<=6;w++)vi.add(new Option(`週${w}回`,w));
+    [[1,'1か月目'],[2,'2か月目'],[3,'3か月目'],[4,'4か月目から・あてはまらない']].forEach(([v,t])=>mo.add(new Option(t,v)));
+    lv.value=state.level;co.value=state.course;vi.value=state.perWeek;mo.value=state.month;
     lv.addEventListener('change',()=>{state.level=lv.value;renderCalc()});
     co.addEventListener('change',()=>{state.course=+co.value;renderCalc()});
-    vi.addEventListener('change',()=>{state.visits=+vi.value;renderCalc()});
+    vi.addEventListener('change',()=>{state.perWeek=+vi.value;renderCalc()});
+    mo.addEventListener('change',()=>{state.month=+mo.value;renderCalc()});
   }
   const isSupport=kindOf(state.level)==='support';
-  // 要支援は回数で保険の金額は変わらないが、教養娯楽費（1回ごと）の計算に回数を使う
+  const kind=isSupport?'support':'care';
   document.getElementById('f-course').style.opacity=isSupport?.45:1;
   co.disabled=isSupport;
-  document.getElementById('c-visits-note').textContent=isSupport?'要支援の方は、回数は教養娯楽費（1回ごと）の計算にだけ使います。':'';
-  const kind=isSupport?'support':'care';
+  document.getElementById('c-visits-note').textContent=`ひと月${state.perWeek*WEEKS}回（4週）で計算します。5週ある月は変わります。`;
 
-  /* はい／いいえの切り替え（退院・中山間地域） */
+  /* はい／いいえの切り替え（退院前の話し合い・中山間地域） */
   const yesNo=(id,key)=>document.getElementById(id).replaceChildren(...[[false,'いいえ'],[true,'はい']].map(([v,t])=>{
     const b=document.createElement('button');b.type='button';b.textContent=t;
     b.setAttribute('aria-pressed',String(state[key]===v));
     b.addEventListener('click',()=>{state[key]=v;renderCalc()});
     return b;
   }));
+  yesNo('c-conference','conference');
 
-  /* ★2026-11-24 本人指示：「退院（退所）して3か月以内」を選ぶと、退院時共同指導加算と
-     短期集中個別リハビリテーション実施加算（要介護のみ）も計算に入れる。どれが対象かは fees.json の discharge */
-  yesNo('c-discharge','discharge');
-  const dAddons=FEES[kind].addons.filter(a=>a.discharge&&a.status!=='pending');
-  document.getElementById('c-discharge-note').textContent=
-    `「はい」にすると、${dAddons.map(a=>a.name).join('と')}を入れて計算します。`+
-    (isSupport?'（短期集中個別リハビリテーション実施加算は要介護の方のみです）':'');
-
-  /* ★2026-11-24 本人指示：中山間地域（fees.json の area に書いた地域）にお住まいかを選ぶ */
+  /* 中山間地域（fees.json の area に書いた地域）にお住まいか */
   const areaAddon=FEES[kind].addons.find(a=>a.area&&a.status!=='pending');
   document.getElementById('f-area').hidden=!areaAddon;
   if(areaAddon){
@@ -187,46 +235,16 @@ function renderCalc(){
     document.getElementById('c-area-list').textContent=areaAddon.area;
   }
 
-  const rows=[];let units=0;
-  const add=(k,v)=>{rows.push([k,v]);units+=v};
-  const used=[];   // 目安に入れた加算（結果の下に一覧で出す）[名前, いくつ分, 説明]
-  const use=(a,v)=>used.push([a.name,v,a.note]);
-  const useD=state.discharge?dAddons:[];
-  const useA=state.area&&areaAddon?[areaAddon]:[];
-  const n=state.visits;
-  if(isSupport){
-    const base=FEES.support.units[state.level];
-    add(`${FEES.support.label}（${state.level}）`,base);
-    addons('support','month').forEach(a=>{add(a.name,addonUnits(a,state.level));use(a,'ひと月');});
-    useA.forEach(a=>{const u=Math.round(base*a.pct/100);add(`${a.name}（基本の${a.pct}％）`,u);use(a,'ひと月');});
-    useD.forEach(a=>{
-      if(a.per==='once'){add(`${a.name}（1回）`,addonUnits(a,state.level));use(a,'1回');}
-      else if(a.per==='month'){add(`${a.name}（ひと月）`,addonUnits(a,state.level));use(a,'ひと月');}
-    });
-  }else{
-    const c=FEES.courses[state.course], base=FEES.care.units[state.level];
-    add(`通所リハビリテーション費（${state.level}） ${base}単位 × ${n}回`,base*n);
-    addons('care','visit').forEach(a=>{add(`${a.name} ${a.units}単位 × ${n}回`,a.units*n);use(a,`${n}回分`);});
-    useD.filter(a=>a.per==='visit').forEach(a=>{add(`${a.name} ${addonUnits(a,state.level)}単位 × ${n}回`,addonUnits(a,state.level)*n);use(a,`${n}回分`);});
-    useA.forEach(a=>{const u=Math.round(base*a.pct/100);add(`${a.name}（基本の${a.pct}％） ${u}単位 × ${n}回`,u*n);use(a,`${n}回分`);});
-    if(!c.ride)add(`送迎を行わない場合 ${FEES.care.noRide.units}単位 × 往復 × ${n}回`,-noRideUnits()*n);
-    addons('care','month').forEach(a=>{add(`${a.name}（ひと月）`,a.units);use(a,'ひと月');});
-    useD.filter(a=>a.per==='once').forEach(a=>{add(`${a.name}（1回）`,addonUnits(a,state.level));use(a,'1回');});
-  }
-  if(FEES.treatment?.status==='confirmed')used.push([FEES.treatment.name+FEES.treatment.rateLabel,`合計の${pct()}`,FEES.treatment.note]);
-
-  /* ★2026-11-24 本人指示：介護保険以外の費用（教養娯楽費 1回ごと）も合計に入れる。km ごとの交通費は下に注記だけ */
-  const extras=FEES.extras.filter(x=>x.per==='1回').map(x=>({name:x.name,price:x.price,yen:x.price*n,note:x.note}));
-  const extraYen=extras.reduce((s,x)=>s+x.yen,0);
+  const r=calcMonth(FEES,state);
+  const {n,rows,used,b,extras,grand}=r;
   const kmExtras=FEES.extras.filter(x=>x.per!=='1回');
+  document.getElementById('c-month-note').textContent=r.stOn?'短期集中個別リハビリテーション実施加算が入ります。':(r.why[0]||'');
 
-  const b=bill(units);
-  const grand=b.self+extraYen;
   document.getElementById('r-value').innerHTML=`約 ${yen(grand)}<small>円</small>`;
   document.getElementById('r-sub').textContent=(isSupport
-    ?`${state.level}・${state.burden}割負担・ひと月${n}回`
-    :`${state.level}・${state.burden}割負担・${FEES.courses[state.course].ride?'送迎あり':'送迎なし'}・ひと月${n}回`)
-    +(state.discharge?'・退院後3か月以内':'')+(useA.length?'・中山間地域':'');
+    ?`${state.level}・${state.burden}割負担・週${state.perWeek}回`
+    :`${state.level}・${state.burden}割負担・${FEES.courses[state.course].ride?'送迎あり':'送迎なし'}・週${state.perWeek}回`)
+    +(r.stOn?`・退院（認定）から${state.month}か月目`:'')+(r.confOn?'・はじめの月':'')+(r.area?'・中山間地域':'');
   document.getElementById('r-split').innerHTML=
     `<span>介護保険の自己負担 ${yen(b.self)}円</span>`+extras.map(x=>`<span>${x.name} ${yen(x.yen)}円</span>`).join('');
 
@@ -236,7 +254,8 @@ function renderCalc(){
     used.map(([k,v,note])=>`<li><details><summary><span>${k}</span><small>${v}</small></summary>${note?`<p>${note}</p>`:''}</details></li>`).join('')+'</ul>'+
     (extras.length?`<p class="ra-head ra-gap">介護保険以外の費用</p><ul>`+
       extras.map(x=>`<li><details><summary><span>${x.name}</span><small>${yen(x.price)}円 × ${n}回</small></summary>${x.note?`<p>${x.note}</p>`:''}</details></li>`).join('')+'</ul>':'')+
-    (useD.length?`<p class="ra-note">退院時共同指導加算は、退院前のカンファレンスに参加した場合に、はじめの月に1回だけかかります。${isSupport?'':'短期集中個別リハビリテーション実施加算は、退院（退所）日から3か月以内の間だけかかります。'}</p>`:'')+
+    (r.confOn?'<p class="ra-note">退院時共同指導加算は、ご利用をはじめる月に1回だけです。次の月からは入りません。</p>':'')+
+    (r.stOn?'<p class="ra-note">短期集中個別リハビリテーション実施加算は、退院（退所）日またははじめて要介護認定を受けた日から3か月の間だけです。</p>':'')+
     kmExtras.map(x=>`<p class="ra-note">${x.name}（${yen(x.price)}円／${x.per}）は、${x.note.replace(/について。?$/,'')}だけ別にかかります（この目安には入っていません）。</p>`).join('');
 
   const tr=(a,v,c='')=>`<tr class="${c}"><td>${a}</td><td>${v}</td></tr>`;
@@ -250,7 +269,7 @@ function renderCalc(){
     extras.map(x=>tr(`${x.name} ${yen(x.price)}円 × ${n}回`,yen(x.yen)+'円')).join('')+
     (extras.length?tr('ひと月のお支払いの合計',yen(grand)+'円','sum'):'');
   // 条件つきの加算・減算で、上の選択に出ていないものだけを「含めていないもの」に書く
-  const cond=FEES[kind].addons.filter(a=>a.status==='conditional'&&!a.discharge&&!a.area).map(a=>`${a.name}（${amountOf(a)}）`);
+  const cond=FEES[kind].addons.filter(a=>a.status==='conditional'&&!a.shortTerm&&!a.conference&&!a.area).map(a=>`${a.name}（${amountOf(a)}）`);
   if(isSupport&&FEES.support.over12Months)cond.push(`12か月を超えた場合の減算（${state.level} −${FEES.support.over12Months[state.level]}単位）`);
   document.getElementById('r-cond').innerHTML=cond.length
     ?`<b>この目安に含めていないもの</b>（条件に当てはまる方だけにかかります）：${cond.join('、')}`:'';
@@ -287,7 +306,7 @@ function renderStatic(){
 
 function renderAll(){renderSegs();renderCare();renderSupport();renderCalc()}
 
-(async()=>{
+(typeof document!=='undefined')&&(async()=>{
   try{
     const res=await fetch('assets/fees.json',{cache:'no-cache'});
     FEES=await res.json();
